@@ -82,19 +82,24 @@ Status today:
 | CPU reference (`Draw9MemoryTarget`) | done, tested against Harvey's `draw9mem` cases |
 | WebGPU (`Draw9WebGpuTarget`) | done; records GPU uploads and draws per frame for a JavaScript presenter, which falls back to a 2D canvas without a WebGPU adapter |
 | Present seam | done: the memory target reports its surface and damage, `IDraw9Presenter` is present9's interface, a session flushes to its presenter after each batch, and `RecordingPresenter` is the reference ([docs/PRESENT.md](docs/PRESENT.md)) |
-| Browser presenter | planned: present only the damaged band; the WebGPU target still builds its own frame until then |
+| Browser presenter | done: `Draw9BrowserPresenter` sends only the damaged band to the page, where `js/draw9present.js` shows it on WebGPU or a 2D canvas, with present9's orientation, blanking and brightness; the WebGPU target still builds its own frame for hosts not yet moved over |
 | Vulkan | planned, for a native viewer |
 | present9 over 9P | planned, to present on a Harvey display |
 
 With the present seam in place, a new way of putting pixels on a screen is a new
-`IDraw9Presenter`, not a new target. The next presenters are the browser's, Vulkan's and
-present9's; Vaultfall then adapts to the result.
+`IDraw9Presenter`, not a new target. The next presenters are Vulkan's and present9's;
+Vaultfall then adapts to the result.
 
 ## Build and test
 
 ```sh
 dotnet test Draw9.slnx
+node --test 'js/test/*.test.mjs'
 ```
+
+The JavaScript tests replay `js/test/fixtures/bands.json`, which a .NET test writes from a real
+session and checks is current; after an intended change, rewrite it with
+`UPDATE_FIXTURES=1 dotnet test Draw9.slnx`.
 
 Target framework `net10.0`. The tests expect `../disvm-sharp` to exist.
 

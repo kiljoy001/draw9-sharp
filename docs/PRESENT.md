@@ -1,7 +1,9 @@
 # The present seam
 
 Status: slice 1 implemented and tested (`Draw9.Tests/PresentTests.cs`, and
-`NinePDeviceTests.DataWritePresentsAndStillRaisesFrameReady`); slices 2 to 5 are open.
+`NinePDeviceTests.DataWritePresentsAndStillRaisesFrameReady`); slice 2 implemented and tested
+(`Draw9.Tests/BrowserPresenterTests.cs`, and `node --test 'js/test/*.test.mjs'`) except its
+WebGPU path, which needs a browser; slices 3 to 5 are open.
 
 Harvey's draw9 stack keeps rendering and presenting apart. `draw9d` renders with
 `draw9memdraw`, a `D9Target` that owns the screen surface and accumulates the damage each
@@ -73,11 +75,51 @@ presenter converts format and rotation itself.
 * F5. A `RecordingPresenter` records every call with a copy of the damaged pixels, for tests
   and as the reference every other presenter is compared with.
 
+## Slice 2: the browser presenter
+
+The page shows what the target rendered, and only the damaged part of it crosses from .NET to
+JavaScript. Two halves, joined by three calls the host carries over JS interop.
+
+### .NET: `Draw9BrowserPresenter`
+
+`Draw9BrowserPresenter` implements `IDraw9Presenter` over an `IDraw9BrowserSink`, which the host
+implements with JS interop (`resize`, `band`, `control` of the page's presenter):
+
+* B1. `Resize(surface)` calls `sink.Resize(gen, width, height)`.
+* B2. `Present(surface, pixels, damage)` calls `sink.Band(gen, x, y, w, h, rgba)` once, with the
+  damage rectangle and its pixels only, as bytes in canvas order (R, G, B, A per pixel; the
+  target's words are `0xRRGGBBAA`), rows packed with no padding.
+* B3. `Control(control, arg)` calls `sink.Control((int)control, arg)`.
+
+### JavaScript: `draw9present.js`
+
+`js/draw9present.js` defines `draw9present.create(canvas, { gpu })`, returning a presenter with
+`resize(gen, w, h)`, `band(gen, x, y, w, h, rgba)` and `control(c, arg)`. It keeps a backing copy
+of the surface and shows it on the canvas:
+
+* J1. `resize` sizes the backing copy and the canvas and makes `gen` current; a band for any
+  other generation is ignored, as a present for a replaced surface is.
+* J2. `band` writes its pixels into the backing copy at (x, y) and updates the canvas in that
+  rectangle only: `putImageData` of the band on a 2D canvas, `writeTexture` of the band into
+  the screen texture and one textured draw on WebGPU.
+* J3. After any sequence of bands, the backing copy equals the target's surface: every band the
+  .NET half sends, applied in order, reproduces image 0 exactly.
+* J4. `control(Orient, r)` shows the surface rotated by `r` quarter turns clockwise (the canvas
+  is `h x w` for 1 and 3); `control(Blank, 1)` shows black while bands still update the backing
+  copy, and `control(Blank, 0)` shows the current surface; `control(Bright, b)` scales the shown
+  brightness by `b / 255`.
+* J5. Without WebGPU, or with `{ gpu: false }`, the presenter uses a 2D canvas, with the same
+  results.
+
+J1 to J4 are tested in Node on the presenter's pure screen model and its 2D path, against a
+fixture of real bands and the surface they must produce, which a .NET test writes from a real
+session and checks is current. The WebGPU path runs in a browser only and is not tested here.
+
+`Draw9WebGpuTarget` keeps its GPU replay of blits as an accelerating target and its own frame
+for existing hosts; moving those hosts to the browser presenter is their change, not this one.
+
 ## Later slices
 
-2. Browser presenter: the damaged band goes to the page, and the page's canvas or WebGPU
-   texture is updated in that band only. `Draw9WebGpuTarget` keeps its GPU replay of blits as
-   an accelerating target; its frame building moves to this presenter.
 3. Vulkan presenter: a native window, the damaged band uploaded to a texture and presented
    through a swapchain.
 4. present9 presenter: `Resize` and `Present` sent to a Harvey display's present9, so a
