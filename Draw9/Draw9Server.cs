@@ -39,9 +39,23 @@ public sealed class Draw9Session
         int rc = Draw9Codec.Execute(Connection, batch, out error);
         LastExecuteMs = System.Diagnostics.Stopwatch.GetElapsedTime(started)
             .TotalMilliseconds;
-        if (rc == 0) Commands++;
+        if (rc == 0)
+        {
+            Commands++;
+            _presentation?.Flush();
+        }
         return rc;
     }
+
+    /// <summary>Presents this session's screen after every batch that executes without error.</summary>
+    public void AttachPresenter(IDraw9Presenter presenter)
+    {
+        var screen = Target as Draw9MemoryTarget ?? (Target as Draw9WebGpuTarget)?.Cpu
+            ?? throw new InvalidOperationException("the session's target has no memory surface to present");
+        _presentation = new Draw9Presentation(screen, presenter);
+    }
+
+    private Draw9Presentation? _presentation;
 
     public bool TryTakeReply(out byte[]? data) => _replies.TryDequeue(out data);
 

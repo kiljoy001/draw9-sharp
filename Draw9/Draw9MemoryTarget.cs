@@ -32,6 +32,29 @@ public sealed class Draw9MemoryTarget : Draw9Target
         public int NChars;
         public int Ascent;
         public Glyph[]? Glyphs;
+
+        // Bounding rectangle of the pixels changed since the damage was last taken.
+        public bool Damaged;
+        public int DX0, DY0, DX1, DY1;
+
+        public void Damage(int x0, int y0, int x1, int y1)
+        {
+            x0 = Math.Max(x0, 0);
+            y0 = Math.Max(y0, 0);
+            x1 = Math.Min(x1, W);
+            y1 = Math.Min(y1, H);
+            if (x1 <= x0 || y1 <= y0) return;
+            if (!Damaged)
+            {
+                (DX0, DY0, DX1, DY1) = (x0, y0, x1, y1);
+                Damaged = true;
+                return;
+            }
+            DX0 = Math.Min(DX0, x0);
+            DY0 = Math.Min(DY0, y0);
+            DX1 = Math.Max(DX1, x1);
+            DY1 = Math.Max(DY1, y1);
+        }
     }
 
     private sealed class FontInfo
@@ -56,6 +79,34 @@ public sealed class Draw9MemoryTarget : Draw9Target
     }
 
     public bool Dirty { get; private set; }
+
+    private uint _gen;
+
+    /// <summary>Image 0 as a surface, as d9_memctx_surf gives it.</summary>
+    public Draw9Surface Surface
+    {
+        get
+        {
+            var screen = _images[0];
+            return screen.Used
+                ? new Draw9Surface(_gen, screen.W, screen.H, screen.W * 4, screen.Chan, 0)
+                : default;
+        }
+    }
+
+    /// <summary>Takes and clears the damage done to image 0, as d9_memctx_take_damage.</summary>
+    public bool TakeDamage(out Draw9Rect damage)
+    {
+        var screen = _images[0];
+        if (!screen.Used || !screen.Damaged)
+        {
+            damage = default;
+            return false;
+        }
+        damage = new Draw9Rect(screen.DX0, screen.DY0, screen.DX1, screen.DY1);
+        screen.Damaged = false;
+        return true;
+    }
 
     public static Draw9MemoryTarget Create(int w, int h)
     {
@@ -127,7 +178,11 @@ public sealed class Draw9MemoryTarget : Draw9Target
         if (im?.Px is null) return;
         if (!InRect(im.Clip, x, y)) return;
         if (x < 0 || y < 0 || x >= im.W || y >= im.H) return;
-        im.Px[y * im.W + x] = Compose(op, s, im.Px[y * im.W + x], maskAlpha);
+        uint old = im.Px[y * im.W + x];
+        uint px = Compose(op, s, old, maskAlpha);
+        if (px == old) return;
+        im.Px[y * im.W + x] = px;
+        im.Damage(x, y, x + 1, y + 1);
     }
 
     public override int ImageAlloc(uint id, uint screenId, int refresh, uint chan,
@@ -145,6 +200,9 @@ public sealed class Draw9MemoryTarget : Draw9Target
         im.H = h;
         im.Px = new uint[w * h];
         Array.Fill(im.Px, color);
+        im.Damaged = false;
+        im.Damage(0, 0, w, h);
+        if (id == 0) _gen++;
         im.R = r;
         im.Clip = clip.MaxX <= clip.MinX || clip.MaxY <= clip.MinY ? r : clip;
         // A 1x1 solid colour is a paint source: the game's draw9 dialect
@@ -208,6 +266,7 @@ public sealed class Draw9MemoryTarget : Draw9Target
                 ((uint)data[o] << 24) | ((uint)data[o + 1] << 16) |
                 ((uint)data[o + 2] << 8) | data[o + 3];
         }
+        im.Damage(r.MinX, r.MinY, r.MaxX, r.MaxY);
         return 0;
     }
 
@@ -276,6 +335,7 @@ public sealed class Draw9MemoryTarget : Draw9Target
                 int w = maxx - minx;
                 for (int y = miny; y < maxy; y++)
                     Array.Fill(dst.Px, s, y * dst.W + minx, w);
+                dst.Damage(minx, miny, maxx, maxy);
                 return 0;
             }
             if (alpha == 0) return 0;

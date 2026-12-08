@@ -81,13 +81,14 @@ Status today:
 |---|---|
 | CPU reference (`Draw9MemoryTarget`) | done, tested against Harvey's `draw9mem` cases |
 | WebGPU (`Draw9WebGpuTarget`) | done; records GPU uploads and draws per frame for a JavaScript presenter, which falls back to a 2D canvas without a WebGPU adapter |
-| Present seam | not separate yet: the WebGPU target renders and presents together |
+| Present seam | done: the memory target reports its surface and damage, `IDraw9Presenter` is present9's interface, a session flushes to its presenter after each batch, and `RecordingPresenter` is the reference ([docs/PRESENT.md](docs/PRESENT.md)) |
+| Browser presenter | planned: present only the damaged band; the WebGPU target still builds its own frame until then |
 | Vulkan | planned, for a native viewer |
 | present9 over 9P | planned, to present on a Harvey display |
 
-The work in this repository is to split the present seam out as Harvey has it, so that a new
-way of putting pixels on a screen is a new presenter and not a new target, and to add the
-Vulkan backend. Vaultfall then adapts to the result.
+With the present seam in place, a new way of putting pixels on a screen is a new
+`IDraw9Presenter`, not a new target. The next presenters are the browser's, Vulkan's and
+present9's; Vaultfall then adapts to the result.
 
 ## Build and test
 

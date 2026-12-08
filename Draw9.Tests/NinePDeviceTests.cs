@@ -94,6 +94,44 @@ public sealed class NinePDeviceTests
         await serverTask;
     }
 
+    // docs/PRESENT.md F3 and F4: a presenter attached when the session opens is flushed after a
+    // batch written to /draw/<id>/data, and FrameReady still fires.
+    [Fact]
+    public async Task DataWritePresentsAndStillRaisesFrameReady()
+    {
+        var device = new Draw9Device(32, 32);
+        var rec = new RecordingPresenter();
+        device.SessionOpened += s => s.AttachPresenter(rec);
+        int frames = 0;
+        device.FrameReady += _ => frames++;
+        var (clientStream, serverStream) = DuplexPipeStream.CreatePair();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var server = new NinePFileServer(serverStream, device.Root);
+        var serverTask = server.RunAsync(cancellation.Token);
+
+        var client = new NinePClient(clientStream);
+        uint root = await AttachAsync(client);
+        uint newFid = await OpenPathAsync(client, root, "/draw/new", 0);
+        var geometry = Encoding.UTF8.GetString(await ReadHandleAsync(client, newFid, 128));
+        uint id = uint.Parse(geometry.Split(' ')[0]);
+        uint dataFid = await OpenPathAsync(client, root, $"/draw/{id}/data", 1);
+        rec.Calls.Clear();
+
+        var batch = new Draw9Buffer();
+        Draw9Codec.EncodeAlloc(batch, 1, 0, 0, Draw9Constants.RGBA32, 1,
+            R(0, 0, 1, 1), R(0, 0, 1, 1), 0x00FF00FFu);
+        Draw9Codec.EncodeDraw(batch, 0, 1, 0, R(5, 6, 9, 10), P(0, 0), P(0, 0));
+        await client.WriteAsync(dataFid, 0, batch.ToArray());
+
+        Assert.Equal(1, frames);
+        var present = Assert.Single(rec.Calls, c => c.What == RecordingPresenter.Kind.Present);
+        Assert.True(present.Damage.MinX <= 5 && present.Damage.MinY <= 6 &&
+            present.Damage.MaxX >= 9 && present.Damage.MaxY >= 10);
+
+        await cancellation.CancelAsync();
+        await Task.WhenAny(serverTask, Task.Delay(1000));
+    }
+
     [Fact]
     public async Task LargeBatchSplitAcrossWritesExecutesOnce()
     {
