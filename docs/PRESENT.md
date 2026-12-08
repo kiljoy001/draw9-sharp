@@ -160,9 +160,12 @@ is shown is the surface exactly, with no filtering.
 The tests run V1 to V4 on whatever Vulkan device the machine has, a software one (Mesa's
 llvmpipe) included, against the offscreen target. They are skipped where no Vulkan loader or
 device exists, unless `DRAW9_REQUIRE_VULKAN=1`, which turns that into a failure. V5's window
-is exercised by a test that runs only when a display is present: it opens a window, presents a
-session's batches and a resize, and checks every frame was presented without a Vulkan error.
-What reaches the glass is checked by eye.
+is exercised by a test that runs only when asked for with `DRAW9_WINDOW_TESTS=1` and a display
+is present, so an ordinary test run (or a mutation run, which repeats it hundreds of times)
+never opens windows on a desktop someone is using: it opens a window, presents a session's
+batches and a resize, and checks every frame was presented without a Vulkan error. What reaches
+the glass was checked on an Intel Arc B50 by screenshots of the window in every orientation,
+which equalled the surface, and by eye.
 
 ## Later slices
 

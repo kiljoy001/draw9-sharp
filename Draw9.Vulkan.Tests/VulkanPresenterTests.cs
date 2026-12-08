@@ -232,6 +232,9 @@ public sealed class VulkanPresenterTests
     [SkippableFact]
     public void V5_AWindowPresentsASessionAndAResize()
     {
+        // Opt-in: an ordinary run must not open windows on someone's desktop.
+        Skip.IfNot(Environment.GetEnvironmentVariable("DRAW9_WINDOW_TESTS") == "1",
+            "window tests run only with DRAW9_WINDOW_TESTS=1");
         bool display = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
             || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
         Skip.IfNot(display, "no display");

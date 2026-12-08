@@ -110,7 +110,8 @@ fixture is replayed in each orientation and a screenshot of the canvas must equa
 
 The Vulkan tests run on any Vulkan 1.3 device, a software one included, and skip where there is
 none; `DRAW9_REQUIRE_VULKAN=1` makes a missing device a failure, and `DRAW9_VULKAN_DEVICE=<name>`
-picks a device by name (for example `llvmpipe`). The window test runs only with a display. The
+picks a device by name (for example `llvmpipe`). The window test opens a window, so it runs
+only when asked for: `DRAW9_WINDOW_TESTS=1`, with a display. The
 shaders are GLSL in `Draw9.Vulkan/Shaders`, compiled with `glslc -O` to the `.spv` files beside
 them, which are committed; a test checks they are current when `glslc` is installed.
 
