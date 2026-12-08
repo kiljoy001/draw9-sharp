@@ -24,7 +24,7 @@ interpret, only commands to execute. One viewer serves every application.
 
 | Project | Contents |
 |---|---|
-| `Draw9` | types, wire codec, the `Draw9Target` boundary, the CPU reference target, the WebGPU target, client batching, the server session table |
+| `Draw9` | types, wire codec, the `Draw9Target` boundary, the CPU reference target, the WebGPU target, client batching, the server session table, the present seam and its browser and present9 presenters |
 | `Draw9.NineP` | a small asynchronous 9P2000 file server, the `/dev/draw` + `/dev/mouse` + `/dev/kbd` device, and the scene state |
 | `Draw9.Tests` | codec, target, client, server, 9P device, scene and present tests |
 | `Draw9.Vulkan` | the Vulkan presenter, its offscreen and window targets (Silk.NET) |
@@ -87,11 +87,10 @@ Status today:
 | Present seam | done: the memory target reports its surface and damage, `IDraw9Presenter` is present9's interface, a session flushes to its presenter after each batch, and `RecordingPresenter` is the reference ([docs/PRESENT.md](docs/PRESENT.md)) |
 | Browser presenter | done: `Draw9BrowserPresenter` sends only the damaged band to the page, where `js/draw9present.js` shows it on WebGPU or a 2D canvas, with present9's orientation, blanking and brightness; the WebGPU target still builds its own frame for hosts not yet moved over |
 | Vulkan presenter (`Draw9.Vulkan`) | done: `Draw9VulkanPresenter` uploads only the damage into a device image and shows it with one full-screen draw, exactly, turned, blanked and dimmed; it draws into `Draw9VulkanOffscreen` (read back in tests) or `Draw9VulkanWindow` (a GLFW window and swapchain). Tested on an Intel Arc B50, an Intel UHD 770 and Mesa's llvmpipe |
-| present9 over 9P | planned, to present on a Harvey display |
+| present9 over 9ring | done: `Draw9Present9Presenter` keeps the surface in a shared segment and sends present9 only the damage, and `Draw9Present9Server` serves those messages onto any presenter, so rendering and presenting can be two processes as on Harvey; the messages and segment layout are Harvey's `draw9ring.h`, checked against Harvey's own C |
 
 With the present seam in place, a new way of putting pixels on a screen is a new
-`IDraw9Presenter`, not a new target. The next presenter is present9's; Vaultfall then adapts
-to the result.
+`IDraw9Presenter`, not a new target. Vaultfall adapts to the browser presenter next.
 
 ## Build and test
 
@@ -114,6 +113,11 @@ picks a device by name (for example `llvmpipe`). The window test opens a window,
 only when asked for: `DRAW9_WINDOW_TESTS=1`, with a display. The
 shaders are GLSL in `Draw9.Vulkan/Shaders`, compiled with `glslc -O` to the `.spv` files beside
 them, which are committed; a test checks they are current when `glslc` is installed.
+
+The present9 tests include two against Harvey's C: they compile Harvey's `draw9ring.c` with
+`Draw9.Tests/Interop/ring_peer.c` and run it as present9 and as draw9d against the C# ends. They
+need `cc` and a Harvey checkout named by `HARVEY_SRC` (the directory holding
+`sys/src/libdraw9`), and are skipped without them.
 
 Target framework `net10.0`. The tests expect `../disvm-sharp` to exist.
 

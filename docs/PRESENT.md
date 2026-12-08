@@ -4,8 +4,9 @@ Status: slice 1 implemented and tested (`Draw9.Tests/PresentTests.cs`, and
 `NinePDeviceTests.DataWritePresentsAndStillRaisesFrameReady`); slice 2 implemented and tested
 (`Draw9.Tests/BrowserPresenterTests.cs`, and `node --test 'js/test/*.test.mjs'`) except its
 WebGPU path, which needs a browser; slice 3 implemented and tested
-(`Draw9.Vulkan.Tests`, on an Intel Arc B50, an Intel UHD 770 and llvmpipe); slices 4 and 5
-are open.
+(`Draw9.Vulkan.Tests`, on an Intel Arc B50, an Intel UHD 770 and llvmpipe); slice 4 implemented
+and tested (`Draw9.Tests/Present9Tests.cs`, against Harvey's C when `HARVEY_SRC` is set);
+slice 5 is open.
 
 Harvey's draw9 stack keeps rendering and presenting apart. `draw9d` renders with
 `draw9memdraw`, a `D9Target` that owns the screen surface and accumulates the damage each
@@ -167,9 +168,121 @@ batches and a resize, and checks every frame was presented without a Vulkan erro
 the glass was checked on an Intel Arc B50 by screenshots of the window in every orientation,
 which equalled the surface, and by eye.
 
+## Slice 4: present9 over 9ring
+
+On Harvey, draw9d and present9 are two processes. They talk over 9ring (`#~`), a local service
+device, with the messages of `draw9ring.h`, and share the pixels through a `#g` shared segment:
+draw9d renders into segment `d9scr`, and the messages carry only the surface descriptor, the
+damage rectangle and controls. No pixel crosses the message channel. This slice ports both ends,
+byte-compatible with Harvey's, so the renderer and the presenter can be separate processes here
+too, and a draw9-sharp presenter process can sit behind any `IDraw9Presenter`.
+
+Sources: Harvey `sys/src/libdraw9/draw9ring.h` and `draw9ring.c` (envelope, `d9r_rpc`, segments),
+`sys/src/cmd/present9/present9.c` (`handle_conn`, `do_present`, `attach_surface`),
+`sys/src/cmd/draw9d/draw9d.c` (`push_surface_to_present9`, `on_flush`).
+
+### Wire
+
+* W1. Every message is `len[4] type[1] tag[2] payload[len-7]`, integers little-endian, `len`
+  counting the whole message, `7 <= len <= 32768`. A reply carries its request's tag.
+* W2. The payloads are Harvey's structs laid out as on its little-endian targets:
+  `D9SurfDesc` (60 bytes: `gen buf_id w h stride chan rot`, each 4 bytes, then `segname[32]`,
+  NUL-padded), `D9PresentMsg` (28 bytes: `gen buf_id minx miny maxx maxy rot`), `D9CtlMsg`
+  (8 bytes: `op arg`).
+* W3. Types are Harvey's: `TINFO` 140, `RINFO` 141, `TPRESENT` 144, `RPRESENT` 145 (payload: the
+  present count, 4 bytes), `TRESIZE` 146, `RRESIZE` 147 (payload: the attached `D9SurfDesc`),
+  `TCTL` 148, `RCTL` 149 (payload: the orientation, 4 bytes), `RERROR` 157 (payload: the error
+  text, no terminator).
+
+The wire is checked against Harvey's own C: a test compiles Harvey's `draw9ring.c` with the host
+C compiler and has it exchange messages with both ends. It needs a Harvey checkout, named by
+`HARVEY_SRC` (the directory holding `sys/src/libdraw9`), and `cc`, and is skipped without them.
+
+### Segments
+
+A segment is named shared memory, as `#g/<name>` is. `IDraw9SegmentStore` creates, attaches and
+removes segments by name:
+
+* G1. `Draw9MemorySegments` keeps them in the process, as Harvey's host stubs do, for tests and
+  for both ends in one process.
+* G2. `Draw9ShmSegments` keeps each in a file of a directory (`/dev/shm` by default, so in
+  memory) mapped into both processes, so a write by one is seen by the other without a copy.
+* G3. The surface lives in a segment as Harvey's `RGBA32` does: `stride * height` bytes, each
+  pixel R, G, B, A in that order, `stride = width * 4`.
+
+### The presenter: `Draw9Present9Presenter` (draw9d's side)
+
+It implements `IDraw9Presenter` over a connection to present9 (a `Func<Stream>` that connects)
+and a segment store:
+
+* C1. `Resize(surface)` creates segment `d9scr` (the name is a constructor argument) of
+  `stride * height` bytes, cleared, and sends `TRESIZE` with the surface's `D9SurfDesc`
+  (`buf_id` 0, `segname` the segment).
+* C2. `Present(surface, pixels, damage)` writes only the damage rectangle into the segment, then
+  sends `TPRESENT` with the surface's gen and the damage; its `rot` is the last orientation
+  sent with `Control`, so a Harvey present9, which takes the orientation from `TPRESENT`, shows
+  what `Control` asked for.
+* C3. `Control(c, arg)` sends `TCTL`.
+* C4. Every request waits for its reply. An `RERROR` reply, or a reply of another tag, counts in
+  `Errors` and sets `LastError`; nothing is thrown into the session's batch, as draw9d does not
+  fail a batch because present9 is unwell.
+* C5. When the connection fails, the call counts an error and the connection is dropped; the
+  segment is still updated. The next call connects again and first sends `TRESIZE`, a
+  `TPRESENT` of the whole surface and its current `Blank`, `Orient` and `Bright` (0, 0 and 255
+  until a `Control` sets them), so a
+  restarted present9 shows the current surface and settings, and damage presented while it was
+  away is not lost.
+
+### The server: `Draw9Present9Server` (present9's side)
+
+It serves 9ring connections and shows what they present on any `IDraw9Presenter` (the Vulkan
+window, the browser, a recording):
+
+* S1. `TINFO` replies `RINFO` with the panel's descriptor: the current gen, the panel size given
+  at construction (width and height exchanged for orientations 1 and 3), `stride` `width * 4`,
+  `chan` `RGBA32`, `rot` the orientation.
+* S2. `TRESIZE` attaches the named segment and calls the presenter's `Resize`, then replies
+  `RRESIZE` with the descriptor. A descriptor whose size is not positive, whose `stride` is less
+  than `w * 4`, whose `chan` is not `RGBA32`, or whose segment does not exist or is smaller than
+  `stride * h`, is refused with `RERROR`, and the current surface is kept.
+* S3. `TPRESENT` for the current gen calls the presenter's `Present` with the damage clamped to
+  the surface; the pixels passed are the surface as words (`0xRRGGBBAA`), of which only the
+  damage was read from the segment. A present for another gen, an empty damage, or before any
+  surface, presents nothing. Each replies `RPRESENT` with the number of presents made.
+* S4. `TCTL` calls the presenter's `Control` with an op from 1 to 3 (orientation masked to 0..3,
+  as Harvey does) and replies `RCTL` with the orientation; another op is refused with `RERROR`.
+* S5. A payload of the wrong length, or an unknown type, is answered with `RERROR` and the
+  connection goes on. A `len` outside W1's bounds ends the connection, as Harvey's `d9r_recv`
+  does.
+* S6. The surface outlives connections: draw9d connects for each message, and a new connection
+  presents onto the surface the last one attached.
+* S7. No input, however malformed, makes the server throw.
+
+Where this differs from Harvey's present9, on purpose: present9 ignores presents while blanked
+and does not show the surface again when unblanked; here the presenter behind the server
+handles blanking (J4, V4), so presents while blanked are passed on and unblanking shows the
+current surface. And present9 takes the orientation from each `TPRESENT`'s `rot`, which draw9d
+fills from its surface, undoing `CTL_ORIENT`; this server takes orientation from `TCTL` only.
+
+### Transport
+
+`Draw9Present9.Listen(path, server)` serves a Unix domain socket at `path`, one connection at a
+time as present9's listen loop does, and `Draw9Present9.Connect(path)` connects to one, so a
+renderer and a presenter run as two processes on one machine, as on Harvey. On Harvey itself
+the same messages travel over `#~present9`.
+
+### Tests
+
+* The end-to-end oracle: a session whose presenter is `Draw9Present9Presenter`, connected to a
+  `Draw9Present9Server` over a pipe, in front of a `RecordingPresenter`, makes the same calls
+  with the same pixels as the session presenting to a `RecordingPresenter` directly, for any
+  sequence of batches (a property test).
+* The same over a Unix socket and `Draw9ShmSegments`, with the server in another thread.
+* C5 by closing the server's connection and restarting it.
+* S2, S5 and S7 by malformed messages, and S7 by seeded random input as a fuzz regression.
+* W1 to W3 against Harvey's C, as above.
+
 ## Later slices
 
-4. present9 presenter: `Resize` and `Present` sent to a Harvey display's present9, so a
-   draw9-sharp server can present on Harvey hardware.
 5. Damage by rectangle lists instead of one bounding rectangle, if measurement shows the
    bounding rectangle costs uploads.
