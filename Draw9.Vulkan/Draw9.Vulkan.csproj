@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>Draw9.Vulkan</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Scott J. Guyton</Authors>
+    <Description>A Vulkan presenter for draw9-sharp: the damaged band of a draw9 surface uploaded and shown offscreen or in a window.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/kiljoy001/draw9-sharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.Windowing.Glfw" Version="2.23.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Draw9\Draw9.csproj" />
+  </ItemGroup>
+
+  <!-- SPIR-V compiled from Shaders/*.vert and *.frag with glslc; Draw9.Vulkan.Tests checks they are current. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders\*.spv" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

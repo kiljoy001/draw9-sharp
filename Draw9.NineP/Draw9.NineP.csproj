@@ -10,7 +10,7 @@
     <Authors>Scott J. Guyton</Authors>
     <Description>A 9P2000 /dev/draw and /dev/mouse file service for Draw9.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/kiljoy001/disvm-sharp</RepositoryUrl>
+    <RepositoryUrl>https://github.com/kiljoy001/draw9-sharp</RepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>

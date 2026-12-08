@@ -3,7 +3,9 @@
 Status: slice 1 implemented and tested (`Draw9.Tests/PresentTests.cs`, and
 `NinePDeviceTests.DataWritePresentsAndStillRaisesFrameReady`); slice 2 implemented and tested
 (`Draw9.Tests/BrowserPresenterTests.cs`, and `node --test 'js/test/*.test.mjs'`) except its
-WebGPU path, which needs a browser; slices 3 to 5 are open.
+WebGPU path, which needs a browser; slice 3 implemented and tested
+(`Draw9.Vulkan.Tests`, on an Intel Arc B50, an Intel UHD 770 and llvmpipe); slices 4 and 5
+are open.
 
 Harvey's draw9 stack keeps rendering and presenting apart. `draw9d` renders with
 `draw9memdraw`, a `D9Target` that owns the screen surface and accumulates the damage each
@@ -118,10 +120,44 @@ session and checks is current. The WebGPU path runs in a browser only and is not
 `Draw9WebGpuTarget` keeps its GPU replay of blits as an accelerating target and its own frame
 for existing hosts; moving those hosts to the browser presenter is their change, not this one.
 
+## Slice 3: the Vulkan presenter
+
+`Draw9.Vulkan` (Silk.NET.Vulkan) presents on any Vulkan 1.3 device; the core library takes no
+native dependency. `Draw9VulkanPresenter` implements `IDraw9Presenter` and draws into an
+`IDraw9VulkanTarget`, of which there are two: `Draw9VulkanOffscreen`, an image that can be read
+back, and `Draw9VulkanWindow`, a GLFW window with a swapchain.
+
+The presenter keeps the surface in one device image (`R8G8B8A8_UNORM`, the target's
+`0xRRGGBBAA` words as bytes in that order). Showing it is one full-screen draw whose fragment
+shader reads the surface with `texelFetch` at the integer pixel the rotation maps to, so what
+is shown is the surface exactly, with no filtering.
+
+* V1. `Resize(surface)` recreates the surface image at `width x height`, cleared to zero, and
+  makes `gen` current; the target is sized to the shown size, `height x width` for
+  orientations 1 and 3.
+* V2. `Present(surface, pixels, damage)` uploads the damage rectangle only: the bytes copied
+  to the device for a present are `damage.Width * damage.Height * 4`
+  (`Draw9VulkanPresenter.UploadedBytes` counts them). A present for a generation other than the
+  current one is ignored.
+* V3. After any sequence of batches in a session with the presenter attached, the offscreen
+  target reads back exactly image 0 of the session's target, as R, G, B, A bytes.
+* V4. `Control(Orient, r)` shows the surface turned `r` quarter turns clockwise, as J4;
+  `Control(Blank, 1)` shows opaque black while presents still update the surface, and
+  `Control(Blank, 0)` shows the current surface; `Control(Bright, b)` shows each colour
+  channel scaled by `b / 255`, rounded to nearest (within 1), alpha unchanged.
+* V5. Every present and control redraws the target once; the window target then presents
+  its swapchain image, recreating the swapchain when it is out of date or the shown size
+  changes.
+
+The tests run V1 to V4 on whatever Vulkan device the machine has, a software one (Mesa's
+llvmpipe) included, against the offscreen target. They are skipped where no Vulkan loader or
+device exists, unless `DRAW9_REQUIRE_VULKAN=1`, which turns that into a failure. V5's window
+is exercised by a test that runs only when a display is present: it opens a window, presents a
+session's batches and a resize, and checks every frame was presented without a Vulkan error.
+What reaches the glass is checked by eye.
+
 ## Later slices
 
-3. Vulkan presenter: a native window, the damaged band uploaded to a texture and presented
-   through a swapchain.
 4. present9 presenter: `Resize` and `Present` sent to a Harvey display's present9, so a
    draw9-sharp server can present on Harvey hardware.
 5. Damage by rectangle lists instead of one bounding rectangle, if measurement shows the

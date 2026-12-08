@@ -26,7 +26,10 @@ interpret, only commands to execute. One viewer serves every application.
 |---|---|
 | `Draw9` | types, wire codec, the `Draw9Target` boundary, the CPU reference target, the WebGPU target, client batching, the server session table |
 | `Draw9.NineP` | a small asynchronous 9P2000 file server, the `/dev/draw` + `/dev/mouse` + `/dev/kbd` device, and the scene state |
-| `Draw9.Tests` | codec, target, client, server, 9P device and scene tests |
+| `Draw9.Tests` | codec, target, client, server, 9P device, scene and present tests |
+| `Draw9.Vulkan` | the Vulkan presenter, its offscreen and window targets (Silk.NET) |
+| `Draw9.Vulkan.Tests` | Vulkan presenter tests, run offscreen on any Vulkan 1.3 device |
+| `js` | the browser presenter, `draw9present.js`, and its Node tests |
 
 `Draw9` and `Draw9.NineP` depend only on NinePSharp. The tests also use DisVM, from a sibling
 [disvm-sharp](../disvm-sharp) checkout, to drive the device from real Dis code.
@@ -83,12 +86,12 @@ Status today:
 | WebGPU (`Draw9WebGpuTarget`) | done; records GPU uploads and draws per frame for a JavaScript presenter, which falls back to a 2D canvas without a WebGPU adapter |
 | Present seam | done: the memory target reports its surface and damage, `IDraw9Presenter` is present9's interface, a session flushes to its presenter after each batch, and `RecordingPresenter` is the reference ([docs/PRESENT.md](docs/PRESENT.md)) |
 | Browser presenter | done: `Draw9BrowserPresenter` sends only the damaged band to the page, where `js/draw9present.js` shows it on WebGPU or a 2D canvas, with present9's orientation, blanking and brightness; the WebGPU target still builds its own frame for hosts not yet moved over |
-| Vulkan | planned, for a native viewer |
+| Vulkan presenter (`Draw9.Vulkan`) | done: `Draw9VulkanPresenter` uploads only the damage into a device image and shows it with one full-screen draw, exactly, turned, blanked and dimmed; it draws into `Draw9VulkanOffscreen` (read back in tests) or `Draw9VulkanWindow` (a GLFW window and swapchain). Tested on an Intel Arc B50, an Intel UHD 770 and Mesa's llvmpipe |
 | present9 over 9P | planned, to present on a Harvey display |
 
 With the present seam in place, a new way of putting pixels on a screen is a new
-`IDraw9Presenter`, not a new target. The next presenters are Vulkan's and present9's;
-Vaultfall then adapts to the result.
+`IDraw9Presenter`, not a new target. The next presenter is present9's; Vaultfall then adapts
+to the result.
 
 ## Build and test
 
@@ -100,6 +103,12 @@ node --test 'js/test/*.test.mjs'
 The JavaScript tests replay `js/test/fixtures/bands.json`, which a .NET test writes from a real
 session and checks is current; after an intended change, rewrite it with
 `UPDATE_FIXTURES=1 dotnet test Draw9.slnx`.
+
+The Vulkan tests run on any Vulkan 1.3 device, a software one included, and skip where there is
+none; `DRAW9_REQUIRE_VULKAN=1` makes a missing device a failure, and `DRAW9_VULKAN_DEVICE=<name>`
+picks a device by name (for example `llvmpipe`). The window test runs only with a display. The
+shaders are GLSL in `Draw9.Vulkan/Shaders`, compiled with `glslc -O` to the `.spv` files beside
+them, which are committed; a test checks they are current when `glslc` is installed.
 
 Target framework `net10.0`. The tests expect `../disvm-sharp` to exist.
 
