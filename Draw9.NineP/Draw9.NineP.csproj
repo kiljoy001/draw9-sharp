@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>Draw9.NineP</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Scott J. Guyton</Authors>
+    <Description>A 9P2000 /dev/draw and /dev/mouse file service for Draw9.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/kiljoy001/disvm-sharp</RepositoryUrl>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Draw9/Draw9.csproj" />
+    <PackageReference Include="NinePSharp" Version="0.2.5" />
+  </ItemGroup>
+
+</Project>

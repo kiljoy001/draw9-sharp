@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Draw9/Draw9.csproj" />
+  <Project Path="Draw9.NineP/Draw9.NineP.csproj" />
+  <Project Path="Draw9.Tests/Draw9.Tests.csproj" />
+</Solution>
