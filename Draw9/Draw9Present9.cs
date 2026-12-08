@@ -199,32 +199,21 @@ public sealed class Draw9Present9Server
     private byte[] _row = [];
     private uint _rot;
 
-    public Draw9Present9Server(IDraw9Presenter presenter, IDraw9SegmentStore segments, int panelWidth, int panelHeight)
+    public Draw9Present9Server(IDraw9Presenter presenter, IDraw9SegmentStore segments, int panelWidth, int panelHeight,
+        int orientation = 0)
     {
         _presenter = presenter;
         _segments = segments;
         _panelWidth = panelWidth;
         _panelHeight = panelHeight;
+        _rot = (uint)orientation & 3;
     }
 
     /// <summary>Presents made (RPRESENT's count).</summary>
     public uint Presents { get; private set; }
 
     /// <summary>Serves one connection until it ends or sends a length outside 9ring's bounds (S5).</summary>
-    public void Serve(Stream conn)
-    {
-        try
-        {
-            while (Draw9Ring.Read(conn, out var type, out var tag, out var payload))
-            {
-                var (rtype, reply) = Handle(type, payload);
-                Draw9Ring.Write(conn, rtype, tag, reply);
-            }
-        }
-        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
-        {
-        }
-    }
+    public void Serve(Stream conn) => Draw9Present9.Serve(conn, (t, p) => Handle(t, p));
 
     /// <summary>One request's reply (S1 to S5); never throws (S7).</summary>
     public (byte Type, byte[] Payload) Handle(byte type, ReadOnlySpan<byte> payload)
@@ -376,7 +365,27 @@ public static class Draw9Present9
     /// listen loop does, until <paramref name="stop"/>; then closes the current connection and
     /// removes the socket.
     /// </summary>
-    public static Task Listen(string path, Draw9Present9Server server, CancellationToken stop)
+    public static Task Listen(string path, Draw9Present9Server server, CancellationToken stop) =>
+        Listen(path, (t, p) => server.Handle(t, p), stop);
+
+    /// <summary>Serves one connection with <paramref name="handle"/> answering each request.</summary>
+    public static void Serve(Stream conn, Func<byte, byte[], (byte Type, byte[] Payload)> handle)
+    {
+        try
+        {
+            while (Draw9Ring.Read(conn, out var type, out var tag, out var payload))
+            {
+                var (rtype, reply) = handle(type, payload);
+                Draw9Ring.Write(conn, rtype, tag, reply);
+            }
+        }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
+    /// <inheritdoc cref="Listen(string, Draw9Present9Server, CancellationToken)"/>
+    public static Task Listen(string path, Func<byte, byte[], (byte Type, byte[] Payload)> handle, CancellationToken stop)
     {
         var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
@@ -406,7 +415,7 @@ public static class Draw9Present9
                     if (stop.IsCancellationRequested)
                         c.Dispose();
                     using var ns = new NetworkStream(c, ownsSocket: true);
-                    server.Serve(ns);
+                    Serve(ns, handle);
                     Volatile.Write(ref current, null);
                 }
             }
@@ -419,5 +428,75 @@ public static class Draw9Present9
                 File.Delete(path);
             }
         });
+    }
+}
+
+/// <summary>
+/// Runs 9ring requests on one thread (P4): the thread that owns a window posts nothing and runs
+/// <see cref="RunPending"/>; connection threads <see cref="Post"/> and wait for the reply.
+/// </summary>
+public sealed class Draw9Present9Pump
+{
+    private sealed record Item(byte Type, byte[] Payload, TaskCompletionSource<(byte, byte[])> Done);
+
+    private static readonly (byte, byte[]) Stopping = (Draw9Ring.RError, "present9 stopping"u8.ToArray());
+
+    private readonly Func<byte, byte[], (byte Type, byte[] Payload)> _handle;
+    private readonly System.Collections.Concurrent.BlockingCollection<Item> _queue = [];
+
+    public Draw9Present9Pump(Func<byte, byte[], (byte Type, byte[] Payload)> handle) => _handle = handle;
+
+    /// <summary>Requests posted and not yet run.</summary>
+    public int Pending => _queue.Count;
+
+    /// <summary>Hands a request to the owner thread and waits for its reply; after Close, RERROR.</summary>
+    public (byte Type, byte[] Payload) Post(byte type, byte[] payload)
+    {
+        var item = new Item(type, payload, new TaskCompletionSource<(byte, byte[])>(TaskCreationOptions.RunContinuationsAsynchronously));
+        try
+        {
+            _queue.Add(item);
+        }
+        catch (InvalidOperationException)
+        {
+            return Stopping;
+        }
+        return item.Done.Task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>On the owner thread: waits up to <paramref name="wait"/> for a request, then runs all there are.</summary>
+    public int RunPending(TimeSpan wait)
+    {
+        int n = 0;
+        try
+        {
+            if (!_queue.TryTake(out var item, wait))
+                return 0;
+            do
+            {
+                try
+                {
+                    item.Done.TrySetResult(_handle(item.Type, item.Payload));
+                }
+                catch (Exception e)
+                {
+                    item.Done.TrySetResult((Draw9Ring.RError, Encoding.ASCII.GetBytes(e.Message)));
+                }
+                n++;
+            }
+            while (_queue.TryTake(out item));
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        return n;
+    }
+
+    /// <summary>Stops taking requests; those still waiting are answered with RERROR.</summary>
+    public void Close()
+    {
+        _queue.CompleteAdding();
+        while (_queue.TryTake(out var item))
+            item.Done.TrySetResult(Stopping);
     }
 }

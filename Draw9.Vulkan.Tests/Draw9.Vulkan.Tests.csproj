@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Draw9\Draw9.csproj" />
     <ProjectReference Include="..\Draw9.Vulkan\Draw9.Vulkan.csproj" />
+    <ProjectReference Include="..\Draw9.Present9\Draw9.Present9.csproj" />
   </ItemGroup>
 
 </Project>

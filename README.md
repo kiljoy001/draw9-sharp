@@ -28,7 +28,8 @@ interpret, only commands to execute. One viewer serves every application.
 | `Draw9.NineP` | a small asynchronous 9P2000 file server, the `/dev/draw` + `/dev/mouse` + `/dev/kbd` device, and the scene state |
 | `Draw9.Tests` | codec, target, client, server, 9P device, scene and present tests |
 | `Draw9.Vulkan` | the Vulkan presenter, its offscreen and window targets (Silk.NET) |
-| `Draw9.Vulkan.Tests` | Vulkan presenter tests, run offscreen on any Vulkan 1.3 device |
+| `Draw9.Present9` | `present9`, the presenter process: serves present9's messages on a Unix socket and shows them in a Vulkan window |
+| `Draw9.Vulkan.Tests` | Vulkan presenter and `present9` tests, run offscreen on any Vulkan 1.3 device |
 | `js` | the browser presenter, `draw9present.js`, and its Node tests |
 
 `Draw9` and `Draw9.NineP` depend only on NinePSharp. The tests also use DisVM, from a sibling
@@ -113,6 +114,17 @@ picks a device by name (for example `llvmpipe`). The window test opens a window,
 only when asked for: `DRAW9_WINDOW_TESTS=1`, with a display. The
 shaders are GLSL in `Draw9.Vulkan/Shaders`, compiled with `glslc -O` to the `.spv` files beside
 them, which are committed; a test checks they are current when `glslc` is installed.
+
+## Running present9
+
+```sh
+dotnet run --project Draw9.Present9 -- [-s socket] [-d segdir] [-m WxH] [-r 0..3] [-o file]
+```
+
+It listens on `$XDG_RUNTIME_DIR/draw9/present9` and opens a 1024 x 768 window; a renderer presents
+to it with `new Draw9Present9Presenter(() => Draw9Present9.Connect(path), new Draw9ShmSegments())`
+attached to a session. `-m WxH` runs it without a window (Harvey's mock mode), and with `-o file`
+writes what it showed at exit. SIGINT, SIGTERM or closing the window stops it.
 
 The present9 tests include two against Harvey's C: they compile Harvey's `draw9ring.c` with
 `Draw9.Tests/Interop/ring_peer.c` and run it as present9 and as draw9d against the C# ends. They

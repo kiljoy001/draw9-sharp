@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="Draw9.Vulkan.Tests/Draw9.Vulkan.Tests.csproj" />
   <Project Path="Draw9.Vulkan/Draw9.Vulkan.csproj" />
+  <Project Path="Draw9.Present9/Draw9.Present9.csproj" />
   <Project Path="Draw9/Draw9.csproj" />
   <Project Path="Draw9.NineP/Draw9.NineP.csproj" />
   <Project Path="Draw9.Tests/Draw9.Tests.csproj" />

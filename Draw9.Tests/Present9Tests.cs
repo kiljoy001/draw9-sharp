@@ -594,6 +594,63 @@ public sealed class Present9Tests : IDisposable
         return b;
     }
 
+    // ---------- the program's pump (P4) ----------
+
+    [Fact]
+    public async Task P4_ThePumpRunsEveryMessageOnTheOwnerThread()
+    {
+        var ran = new System.Collections.Concurrent.ConcurrentBag<int>();
+        var pump = new Draw9Present9Pump((t, p) =>
+        {
+            ran.Add(Environment.CurrentManagedThreadId);
+            return ((byte)(t + 1), p);
+        });
+        int owner = -1;
+        using var stop = new CancellationTokenSource();
+        var thread = new Thread(() =>
+        {
+            owner = Environment.CurrentManagedThreadId;
+            while (!stop.IsCancellationRequested)
+                pump.RunPending(TimeSpan.FromMilliseconds(5));
+        });
+        thread.Start();
+        var posts = Enumerable.Range(0, 8).Select(i => Task.Run(() => pump.Post(140, [(byte)i]))).ToArray();
+        var replies = await Task.WhenAll(posts);
+        for (int i = 0; i < replies.Length; i++)
+        {
+            Assert.Equal(Draw9Ring.RInfo, replies[i].Type);
+            Assert.Equal(new[] { (byte)i }, replies[i].Payload);
+        }
+        stop.Cancel();
+        thread.Join();
+        Assert.Equal(8, ran.Count);
+        Assert.All(ran, id => Assert.Equal(owner, id));
+        pump.Close();
+        Assert.Equal(Draw9Ring.RError, pump.Post(140, []).Type);
+    }
+
+    [Fact]
+    public async Task P4_AMessageWaitingAtCloseIsAnsweredWithAnError()
+    {
+        var pump = new Draw9Present9Pump((t, p) => throw new InvalidOperationException("never runs"));
+        var waiting = Task.Run(() => pump.Post(144, new byte[28]));
+        while (pump.Pending == 0)
+            await Task.Delay(5);
+        pump.Close();
+        var (type, payload) = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal((Draw9Ring.RError, "present9 stopping"), (type, Encoding.ASCII.GetString(payload)));
+    }
+
+    [Fact]
+    public void S1_TheStartingOrientationIsReported()
+    {
+        var server = new Draw9Present9Server(new RecordingPresenter(), new Draw9MemorySegments(), 640, 480, orientation: 3);
+        var (t, p) = server.Handle(Draw9Ring.TInfo, []);
+        Assert.Equal(Draw9Ring.RInfo, t);
+        Assert.True(Draw9Ring.SurfDesc.TryDecode(p, out var d));
+        Assert.Equal((480u, 640u, 3u), (d.W, d.H, d.Rot));
+    }
+
     // ---------- against Harvey's C (W1 to W3, G3, C2) ----------
 
     private static string? BuildPeer(string dir, [CallerFilePath] string here = "")

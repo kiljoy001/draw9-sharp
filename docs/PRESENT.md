@@ -5,8 +5,8 @@ Status: slice 1 implemented and tested (`Draw9.Tests/PresentTests.cs`, and
 (`Draw9.Tests/BrowserPresenterTests.cs`, and `node --test 'js/test/*.test.mjs'`) except its
 WebGPU path, which needs a browser; slice 3 implemented and tested
 (`Draw9.Vulkan.Tests`, on an Intel Arc B50, an Intel UHD 770 and llvmpipe); slice 4 implemented
-and tested (`Draw9.Tests/Present9Tests.cs`, against Harvey's C when `HARVEY_SRC` is set);
-slice 5 is open.
+and tested (`Draw9.Tests/Present9Tests.cs`, against Harvey's C when `HARVEY_SRC` is set), with
+the `present9` program (`Draw9.Vulkan.Tests/Present9ProgramTests.cs`); slice 5 is open.
 
 Harvey's draw9 stack keeps rendering and presenting apart. `draw9d` renders with
 `draw9memdraw`, a `D9Target` that owns the screen surface and accumulates the damage each
@@ -240,7 +240,8 @@ window, the browser, a recording):
 
 * S1. `TINFO` replies `RINFO` with the panel's descriptor: the current gen, the panel size given
   at construction (width and height exchanged for orientations 1 and 3), `stride` `width * 4`,
-  `chan` `RGBA32`, `rot` the orientation.
+  `chan` `RGBA32`, `rot` the orientation (0, or the one given at construction, until a
+  `TCTL` changes it).
 * S2. `TRESIZE` attaches the named segment and calls the presenter's `Resize`, then replies
   `RRESIZE` with the descriptor. A descriptor whose size is not positive, whose `stride` is less
   than `w * 4`, whose `chan` is not `RGBA32`, or whose segment does not exist or is smaller than
@@ -271,6 +272,32 @@ time as present9's listen loop does, and `Draw9Present9.Connect(path)` connects 
 renderer and a presenter run as two processes on one machine, as on Harvey. On Harvey itself
 the same messages travel over `#~present9`.
 
+### The program: `present9`
+
+`Draw9.Present9` builds `present9`, the presenter process, as Harvey's `present9 [-m WxH] [-r 0..3]`
+is. Usage: `present9 [-s socket] [-d segdir] [-m WxH] [-r 0..3] [-o file]`.
+
+* P1. It serves present9 (the server above) on the Unix socket `-s`, by default
+  `$XDG_RUNTIME_DIR/draw9/present9` (the temporary directory when that is unset; the
+  directory is created), with segments in `-d`, by default `/dev/shm`, and
+  shows what it is sent on the Vulkan presenter in a window titled `present9`, whose panel is
+  1024 x 768 as Harvey's default is. When it is listening it prints
+  `present9: listening on <socket> (<w>x<h> rot=<r>)`, with ` mock` before the `)` in mock mode.
+* P2. `-m WxH` is Harvey's mock mode: no window; the panel is `W x H` and presents go to an
+  offscreen Vulkan target. With `-o file`, at exit it writes what is shown there to the file as
+  R, G, B, A bytes (nothing shown, an empty file), so the program can be tested end to end
+  without a display.
+* P3. `-r r` is the starting orientation: the presenter starts turned `r` quarter turns and
+  `TINFO` reports it.
+* P4. Every presenter call runs on the program's main thread, which owns the window and pumps
+  its events; the socket is served on another thread, which hands each message to the main
+  thread and waits for its reply (`Draw9Present9Pump`). A message still waiting when the
+  program stops is answered with `RERROR`.
+* P5. It exits 0 when its window is closed or on SIGINT or SIGTERM, removing its socket; 1 on a
+  usage error; 2 when there is no Vulkan device, no window, or the socket cannot be served; the
+  reason goes to standard error. A socket path where a present9 is listening is not taken over;
+  a stale socket left by one that died (an empty file nothing listens on) is replaced.
+
 ### Tests
 
 * The end-to-end oracle: a session whose presenter is `Draw9Present9Presenter`, connected to a
@@ -281,6 +308,11 @@ the same messages travel over `#~present9`.
 * C5 by closing the server's connection and restarting it.
 * S2, S5 and S7 by malformed messages, and S7 by seeded random input as a fuzz regression.
 * W1 to W3 against Harvey's C, as above.
+* The program (`Draw9.Vulkan.Tests`): its options; P4 by a pump whose handler records the
+  thread it runs on; P2, P3 and P5 by running `present9 -m` as a process, presenting a session's
+  batches to it from the test and stopping it with SIGTERM, then comparing its output with the
+  session's surface turned; a second present9 on the same socket exits 2. P1's window is run
+  only with `DRAW9_WINDOW_TESTS=1`, as V5's is.
 
 ## Later slices
 
