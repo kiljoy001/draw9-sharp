@@ -136,6 +136,25 @@ test("J4: brightness scales what is shown", async () => {
     assert.equal(canvas.style.filter, "");
 });
 
+test("J6: a control before the first resize sizes nothing and still applies after it", async () => {
+    const canvas = fakeCanvas();
+    let sized = 0;
+    const watched = new Proxy(canvas, {
+        set(target, key, value) {
+            if (key === "width" || key === "height") sized++;
+            target[key] = value;
+            return true;
+        },
+    });
+    const p = await draw9present.create(watched, { gpu: false });
+    p.control(ORIENT, 1);
+    p.control(BLANK, 0);
+    assert.equal(sized, 0);
+    replay(p, fixture.calls);
+    const want = rotate(bytes(fixture.expect.rgba), fixture.expect.w, fixture.expect.h, 1);
+    assert.deepEqual(canvas.pixels, want.rgba);
+});
+
 test("J5: without WebGPU the presenter uses the 2D canvas", async () => {
     const canvas = fakeCanvas();
     const p = await draw9present.create(canvas, {});

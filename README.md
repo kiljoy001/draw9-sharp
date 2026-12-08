@@ -104,6 +104,10 @@ The JavaScript tests replay `js/test/fixtures/bands.json`, which a .NET test wri
 session and checks is current; after an intended change, rewrite it with
 `UPDATE_FIXTURES=1 dotnet test Draw9.slnx`.
 
+The browser presenter's WebGPU path is checked in Chromium by `node js/browser/webgpu-check.cjs`
+(needs `playwright-core`, named by `PLAYWRIGHT`, and a Chromium, named by `CHROMIUM`): the
+fixture is replayed in each orientation and a screenshot of the canvas must equal the surface.
+
 The Vulkan tests run on any Vulkan 1.3 device, a software one included, and skip where there is
 none; `DRAW9_REQUIRE_VULKAN=1` makes a missing device a failure, and `DRAW9_VULKAN_DEVICE=<name>`
 picks a device by name (for example `llvmpipe`). The window test runs only with a display. The

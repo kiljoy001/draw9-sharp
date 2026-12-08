@@ -227,11 +227,14 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
             control(c, arg) {
                 const rot = m.rot;
                 m.control(c, arg);
+                // No surface yet: the setting applies from the first resize on.
+                const surface = m.backing.w > 0 && m.backing.h > 0;
                 if (c === BRIGHT) {
                     if (out.mode === "2d") canvas.style.filter = m.bright === 255 ? "" : `brightness(${m.bright / 255})`;
-                    else out.draw(m);
+                    else if (surface) out.draw(m);
                     return;
                 }
+                if (!surface) return;
                 if (c === ORIENT && m.rot !== rot) {
                     const s = m.shown();
                     out.size(s.w, s.h);

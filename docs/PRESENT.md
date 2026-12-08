@@ -112,6 +112,14 @@ of the surface and shows it on the canvas:
   brightness by `b / 255`.
 * J5. Without WebGPU, or with `{ gpu: false }`, the presenter uses a 2D canvas, with the same
   results.
+* J6. Before the first `resize` there is no surface: a control only records its setting, and
+  neither the canvas nor the WebGPU context is sized or configured (a 0 x 0 WebGPU canvas is a
+  validation error).
+
+The WebGPU path is checked in a browser by `js/browser/webgpu-check.cjs`: Chromium replays the
+fixture on its WebGPU adapter in each orientation, and a screenshot of the composited canvas
+must equal the surface. Reading a WebGPU canvas back with `drawImage` is not a valid check:
+Chromium may return an earlier frame.
 
 J1 to J4 are tested in Node on the presenter's pure screen model and its 2D path, against a
 fixture of real bands and the surface they must produce, which a .NET test writes from a real
